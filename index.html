@@ -1,0 +1,238 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#171817">
+  <title>Восстановление пароля — Yume</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #171817;
+      color: #F1EBDD;
+      font-family: Arial, sans-serif;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 420px;
+      padding: 38px 30px;
+      background: #242522;
+      border: 1px solid #393A35;
+      border-radius: 20px;
+      text-align: center;
+    }
+
+    .logo {
+      font-size: 34px;
+      letter-spacing: 3px;
+      margin-bottom: 8px;
+    }
+
+    .symbol {
+      color: #A94F4F;
+      font-size: 22px;
+      margin-bottom: 28px;
+    }
+
+    h1 {
+      font-size: 22px;
+      font-weight: 500;
+      margin: 0 0 12px;
+    }
+
+    p {
+      color: #A6A397;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    input {
+      display: block;
+      width: 100%;
+      margin-top: 14px;
+      padding: 15px;
+      border: 1px solid #393A35;
+      border-radius: 10px;
+      outline: none;
+      background: #171817;
+      color: #F1EBDD;
+      font-size: 15px;
+    }
+
+    input:focus { border-color: #A94F4F; }
+
+    button {
+      width: 100%;
+      margin-top: 22px;
+      padding: 15px;
+      border: 0;
+      border-radius: 10px;
+      background: #A94F4F;
+      color: #F1EBDD;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .6;
+      cursor: default;
+    }
+
+    #message {
+      min-height: 24px;
+      margin-top: 18px;
+    }
+
+    .hidden { display: none; }
+  </style>
+</head>
+
+<body>
+  <main class="card">
+    <div class="logo">Yume</div>
+    <div class="symbol">夢</div>
+
+    <section id="form" class="hidden">
+      <h1>Новый пароль</h1>
+      <p>Придумайте новый пароль для своего аккаунта.</p>
+
+      <input
+        id="password"
+        type="password"
+        placeholder="Новый пароль"
+        autocomplete="new-password"
+      >
+
+      <input
+        id="confirm"
+        type="password"
+        placeholder="Повторите пароль"
+        autocomplete="new-password"
+      >
+
+      <button id="submit" type="button">
+        Сохранить новый пароль
+      </button>
+    </section>
+
+    <p id="message">Проверяем ссылку восстановления…</p>
+  </main>
+
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    const supabase = createClient(
+      "https://xttopisjfcvujwnwbhbp.supabase.co",
+      "sb_publishable_fa3ngKoIIzy_59s2dWva4Q_DQR34MAc"
+    );
+
+    const message = document.getElementById("message");
+    const form = document.getElementById("form");
+    const submit = document.getElementById("submit");
+
+    function showError(text) {
+      form.classList.add("hidden");
+      message.textContent = text;
+    }
+
+    async function initialize() {
+      const hashParams = new URLSearchParams(
+        window.location.hash.slice(1)
+      );
+
+      const queryParams = new URLSearchParams(
+        window.location.search
+      );
+
+      const errorDescription =
+        hashParams.get("error_description") ||
+        queryParams.get("error_description");
+
+      if (errorDescription) {
+        showError("Ссылка недействительна или устарела. Запросите письмо повторно.");
+        return;
+      }
+
+      const accessToken = hashParams.get("access_token");
+      const refreshToken = hashParams.get("refresh_token");
+      const type = hashParams.get("type");
+      const code = queryParams.get("code");
+
+      let error = null;
+
+      if (code) {
+        const result = await supabase.auth.exchangeCodeForSession(code);
+        error = result.error;
+      } else if (
+        accessToken &&
+        refreshToken &&
+        type === "recovery"
+      ) {
+        const result = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken
+        });
+        error = result.error;
+      } else {
+        showError("Не удалось подтвердить ссылку. Запросите восстановление пароля ещё раз.");
+        return;
+      }
+
+      if (error) {
+        showError("Ссылка недействительна или устарела. Запросите письмо повторно.");
+        return;
+      }
+
+      form.classList.remove("hidden");
+      message.textContent = "Ссылка подтверждена. Введите новый пароль.";
+    }
+
+    submit.addEventListener("click", async () => {
+      const password = document.getElementById("password").value;
+      const confirm = document.getElementById("confirm").value;
+
+      if (password.length < 6) {
+        message.textContent = "Пароль должен содержать не менее 6 символов.";
+        return;
+      }
+
+      if (password !== confirm) {
+        message.textContent = "Пароли не совпадают.";
+        return;
+      }
+
+      submit.disabled = true;
+      message.textContent = "Сохраняем новый пароль…";
+
+      const { error } = await supabase.auth.updateUser({
+        password
+      });
+
+      if (error) {
+        message.textContent = "Не удалось изменить пароль: " + error.message;
+        submit.disabled = false;
+        return;
+      }
+
+      await supabase.auth.signOut();
+
+      form.classList.add("hidden");
+      message.textContent =
+        "Пароль успешно изменён. Теперь можно войти в Yume с новым паролем.";
+    });
+
+    initialize().catch(() => {
+      showError("Не удалось проверить ссылку. Запросите письмо повторно.");
+    });
+  </script>
+</body>
+</html>
